@@ -390,16 +390,78 @@ class Page_Gerer_Tournoi(ctk.CTkFrame):
             )
             choix_ronde.pack(side="left", padx=5)
 
-            # Zone pour afficher les anciens matchs
-            liste_matchs = ctk.CTkScrollableFrame(
-                zone_historique
+           
+            # Mettre les matchs et le graphique cote a cote
+            contenu = ctk.CTkFrame(zone_historique, fg_color="transparent")
+            contenu.pack(fill="both", expand=True, padx=8, pady=3)
+
+            # Repartir l'espace entre deux colonnes
+            contenu.grid_columnconfigure(0, weight=1, uniform="historique")
+            contenu.grid_columnconfigure(1, weight=1, uniform="historique")
+            contenu.grid_rowconfigure(0, weight=1)
+
+            # COLONNE GAUCHE : matchs
+            colonne_matchs = ctk.CTkFrame(contenu)
+            colonne_matchs.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+
+            ctk.CTkLabel(
+                colonne_matchs,
+                text="Matchs de la ronde",
+                height=22
+            ).pack(pady=(2, 0))
+
+            # Choisir les matchs a afficher
+            choix_filtre = ctk.CTkComboBox(
+                colonne_matchs,
+                values=["Tous les joueurs"],
+                width=200,
+                height=25,
+                state="readonly"
             )
-            liste_matchs.pack(
+            choix_filtre.pack(pady=3)
+
+            options_filtre = {"Tous les joueurs": None}
+
+            liste_matchs = ctk.CTkScrollableFrame(
+                colonne_matchs,
+                height=130
+            )
+            liste_matchs.pack(fill="both", expand=True, padx=4, pady=3)
+
+            # COLONNE DROITE : joueur et graphique
+            colonne_graphique = ctk.CTkFrame(contenu)
+            colonne_graphique.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+
+            ligne_joueur = ctk.CTkFrame(
+                colonne_graphique,
+                fg_color="transparent"
+            )
+            ligne_joueur.pack(fill="x", pady=3)
+
+            ctk.CTkLabel(
+                ligne_joueur,
+                text="Joueur :"
+            ).pack(side="left", padx=4)
+
+            choix_joueur = ctk.CTkComboBox(
+                ligne_joueur,
+                values=["Aucun joueur"],
+                width=200,
+                state="readonly"
+            )
+            choix_joueur.pack(side="left", padx=4)
+
+            zone_graphique = ctk.CTkFrame(
+                colonne_graphique,
+                fg_color="white"
+            )
+            zone_graphique.pack(
                 fill="both",
                 expand=True,
-                padx=10,
-                pady=5
+                padx=4,
+                pady=2
             )
+
 
             # Afficher les scores de la ronde choisie
             def afficher_matchs(choix=None):
@@ -419,7 +481,15 @@ class Page_Gerer_Tournoi(ctk.CTkFrame):
                 numero = int(choix_ronde.get().split()[-1]) - 1
                 ronde = archive["rondes"][numero]
 
+                # Recuperer le joueur choisi
+                filtre_id = options_filtre.get(choix_filtre.get())
+
                 for match in ronde:
+
+                    # Ignorer les matchs des autres joueurs
+                    if filtre_id is not None:
+                        if filtre_id not in (match["a"], match["b"]):
+                            continue
 
                     joueur1 = self.nom_joueur(match["a"])
 
@@ -448,6 +518,74 @@ class Page_Gerer_Tournoi(ctk.CTkFrame):
                         text=texte
                     ).pack(pady=5)
 
+            # Afficher l'evolution des points d'un joueur
+            def afficher_graphique(choix=None):
+
+                # Effacer l'ancien graphique
+                for widget in zone_graphique.winfo_children():
+                    widget.destroy()
+
+                archive = tournois_termines[choix_tournoi.get()]
+
+                # Trouver le joueur selectionne
+                joueurs = {
+                    f"{self.nom_joueur(pid)} (#{pid})": pid
+                    for pid in archive["participants"]
+                }
+
+                pid = joueurs.get(choix_joueur.get())
+
+                if pid is None:
+                    return
+
+                # Calculer les points accumules apres chaque ronde
+                points = [0]
+
+                for numero in range(1, len(archive["rondes"]) + 1):
+
+                    tournoi_partiel = {
+                        **archive,
+                        "rondes": archive["rondes"][:numero]
+                    }
+
+                    stats = banque.statistiques(tournoi_partiel)
+
+                    points.append(stats[pid]["points"])
+
+                # Creer le graphique
+                figure, axe = plt.subplots(figsize=(3.6, 1.6), dpi=85)
+
+                axe.plot(
+                    range(len(points)),
+                    points,
+                    marker="o"
+                )
+
+                axe.set_title(
+                    f"Evolution de {self.nom_joueur(pid)}",
+                    fontsize=9
+                )
+                axe.set_xlabel("Ronde", fontsize=8)
+                axe.set_ylabel("Points", fontsize=8)
+                axe.set_xticks(range(len(points)))
+                axe.tick_params(labelsize=8)
+
+                figure.tight_layout()
+
+                # Integrer le graphique dans l'application
+                graphique = FigureCanvasTkAgg(
+                    figure,
+                    master=zone_graphique
+                )
+
+                graphique.draw()
+                graphique.get_tk_widget().pack(
+                    fill="both",
+                    expand=True
+                )
+
+                plt.close(figure)
+
             # Actualiser les rondes selon le tournoi choisi
             def changer_tournoi(choix=None):
 
@@ -466,11 +604,36 @@ class Page_Gerer_Tournoi(ctk.CTkFrame):
                     rondes[0] if rondes else "Aucune ronde"
                 )
 
+                # Mettre a jour les joueurs disponibles
+                joueurs = [
+                    f"{self.nom_joueur(pid)} (#{pid})"
+                    for pid in archive["participants"]
+                ]
+
+                choix_joueur.configure(values=joueurs)
+                choix_joueur.set(joueurs[0] if joueurs else "")
+
+                # Actualiser le filtre selon le tournoi
+                options_filtre.clear()
+                options_filtre["Tous les joueurs"] = None
+
+                for pid in archive["participants"]:
+                    nom = f"{self.nom_joueur(pid)} (#{pid})"
+                    options_filtre[nom] = pid
+
+                choix_filtre.configure(
+                    values=list(options_filtre.keys())
+                )
+                choix_filtre.set("Tous les joueurs")
+
                 afficher_matchs()
+                afficher_graphique()
 
             # Actualiser automatiquement les choix
             choix_tournoi.configure(command=changer_tournoi)
             choix_ronde.configure(command=afficher_matchs)
+            choix_joueur.configure(command=afficher_graphique)
+            choix_filtre.configure(command=afficher_matchs)
 
             choix_tournoi.set(next(iter(tournois_termines)))
             changer_tournoi()
